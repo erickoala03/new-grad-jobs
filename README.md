@@ -1,0 +1,49 @@
+# New grad job board
+
+A website listing entry-level software and manufacturing jobs, plus entry-level degree jobs of any kind in New York, San Francisco, Los Angeles, Chicago, Washington DC and Houston, suburbs included. GitHub checks for new ones every day, for free.
+
+## Put it online
+
+1. Create a **public** GitHub repository and push this folder to its `main` branch.
+2. In the repository, open **Settings → Pages** and set **Source** to **GitHub Actions**.
+3. Open **Actions → Daily job check → Run workflow**.
+
+The site appears at `https://<your-username>.github.io/<repository>/`. It then updates daily at about 10:17 UTC; change the `cron` line in `.github/workflows/daily.yml` for another time. If the first push ran before step 2, that run fails; step 3 fixes it.
+
+## Run it on your computer
+
+Needs Python 3.11 or newer and nothing else.
+
+    python3 scraper.py                        # collect today's jobs
+    python3 -m http.server 8000 -d site       # then open http://localhost:8000
+    python3 test_scraper.py                   # run the tests
+
+## Where jobs come from
+
+- Career boards of the employers in `companies.json` (Greenhouse, Lever and Ashby public APIs; Workday sites for Houston employers)
+- [Simplify](https://github.com/SimplifyJobs/New-Grad-Positions)
+- [Zapply](https://github.com/zapplyjobs/New-Grad-Jobs-2027), whose terms require the credit link in the site footer and forbid resubmitting listings to job aggregators
+- [vanshb03](https://github.com/vanshb03/New-Grad-2027)
+
+LinkedIn, Indeed and Handshake are not included: they do not offer open access to their listings.
+
+The feed addresses contain "2027". When next year's lists appear, update the addresses at the top of `scraper.py`.
+
+## Change what it shows
+
+- **Add an employer:** find its careers page address. `boards.greenhouse.io/spacex` means board `greenhouse`, id `spacex`; `jobs.lever.co/...` and `jobs.ashbyhq.com/...` work the same way. Add a line to `companies.json`.
+- **Add a Houston employer that uses Workday:** `https://kbr.wd5.myworkdayjobs.com/KBR_Careers` means board `workday`, id `kbr.wd5/KBR_Careers`. Only its Houston-area jobs are read, when Workday allows it.
+- **Change the job types:** edit the `SOFTWARE`, `MANUFACTURING`, `ENTRY` and `SENIOR` word lists in `scraper.py`.
+- **Keep jobs longer:** change `MAX_AGE_DAYS` (45), `CITY_MAX_AGE_DAYS` (120, for the listed cities) or `BOARD_MAX_AGE_DAYS` (180, for employers' own boards).
+- **Add a city:** add it to `METROS` in `scraper.py` and add a button in `site/index.html`.
+
+## City jobs
+
+In the listed cities the site keeps entry-level jobs in any field, as long as they need a degree. Two notes tell you how that was decided:
+
+- **Asks for a degree:** Simplify lists a degree for the posting.
+- **Usually needs a degree:** judged from the title (engineer, geologist, analyst, accountant and so on). This covers jobs read from Workday sites, where a bot check guards the description pages, so the scraper reads only the search results. Edit `DEGREE_WORK` in `scraper.py` to change it.
+
+Workday often refuses automatic requests. The scraper stops visiting Workday sites for the day at the first refusal and starts with a different employer each day, so oil and energy coverage is partial. The Houston view links to each employer's own job search to fill the gap. Entries with board `link` in `companies.json` are only linked, never read.
+
+If a source fails, its previous jobs stay on the site and the run log shows `FAIL` beside its name.
