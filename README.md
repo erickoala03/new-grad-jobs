@@ -1,6 +1,6 @@
 # New grad job board
 
-A website listing entry-level software and manufacturing jobs, plus entry-level degree jobs of any kind in twelve US metro areas, suburbs included: Houston, New York, Washington DC, the San Francisco Bay Area, Los Angeles, Orange County, Chicago, Atlanta, Raleigh, Charlotte, Orlando and Tampa. GitHub checks for new ones every day, for free.
+A website listing entry-level software and manufacturing jobs, plus entry-level degree jobs of any kind in twelve US metro areas, suburbs included: Houston, New York, Washington DC, the San Francisco Bay Area, Los Angeles, Orange County, Chicago, Atlanta, Raleigh, Charlotte, Orlando and Tampa. It also follows three industries across the US: clean energy and EVs, semiconductors, and transportation and infrastructure. GitHub checks for new ones every day, for free.
 
 ## Put it online
 
@@ -36,6 +36,7 @@ The feed addresses contain "2027". When next year's lists appear, update the add
 - **Add a Houston employer that uses Workday:** `https://kbr.wd5.myworkdayjobs.com/KBR_Careers` means board `workday`, id `kbr.wd5/KBR_Careers`. Only its Houston-area jobs are read, when Workday allows it.
 - **Change the job types:** edit the `SOFTWARE`, `MANUFACTURING`, `ENTRY` and `SENIOR` word lists in `scraper.py`.
 - **Keep jobs longer:** change `MAX_AGE_DAYS` (45), `CITY_MAX_AGE_DAYS` (120, for the listed cities) or `BOARD_MAX_AGE_DAYS` (180, for employers' own boards).
+- **Add an industry or an employer to one:** edit `INDUSTRIES` in `scraper.py`.
 - **Add a city:** add it to `METROS` in `scraper.py`. Its button appears by itself.
 
 ## City jobs

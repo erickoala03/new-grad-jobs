@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Collect entry-level jobs into site/jobs.json: software and manufacturing
-anywhere, plus degree jobs of any kind in the cities listed in METROS.
+anywhere, plus degree jobs of any kind in the cities (METROS) and US industries
+(INDUSTRIES) listed below.
 
 Standard library only. Run:  python3 scraper.py
 """
@@ -20,7 +21,7 @@ OUT = ROOT / "site" / "jobs.json"
 COMPANIES = ROOT / "companies.json"
 MAX_AGE_DAYS = 45
 WORKDAY_GAP = 4  # seconds between requests to Workday sites
-CITY_MAX_AGE_DAYS = 120  # for the cities in METROS
+CITY_MAX_AGE_DAYS = 120  # for METROS and INDUSTRIES
 BOARD_MAX_AGE_DAYS = 180  # employers' own boards: listed there means still open
 DAY = 86400
 
@@ -79,6 +80,53 @@ MANUFACTURING = rx(
 )
 NOT_SOFTWARE = rx(r"\b(digital|asic|rtl|soc|analog|silicon) (design|verification)\b")
 NOT_MANUFACTURING = rx(r"\b(data|trading|claims|quality assurance analyst|eda|cad automation|network|design automation)\b")
+
+
+# Industries followed across the whole US: (words in the title, employers).
+# A job counts if either matches.
+INDUSTRIES = {
+    "Clean energy and EVs": (
+        rx(r"\b(solar|photovoltaic|wind (energy|power|turbine|farm)|renewables?|clean energy|energy (storage|transition"
+           r"|efficiency|engineer|analyst|consult\w+|specialist|market\w*|modeling)|batter(y|ies)|electric vehicles?|evs?"
+           r"|(ev|vehicle) charging|power (systems?|grid|distribution|transmission|delivery|plant|generation)|electric power"
+           r"|electrical power|microgrid|grid (planning|solutions|modernization|operations)|substations?|nuclear|hydrogen"
+           r"|geothermal|decarboni\w+|climate|sustainability|carbon capture)\b"),
+        rx(r"\b(first solar|sunrun|sunnova|nextracker|nextpower|enphase|qcells|silfab|silicon ranch|cypress creek|nexamp"
+           r"|pivot energy|invenergy|avangrid|orsted|ørsted|edp renewables|clearway|nextera|pattern energy|ge vernova|vestas"
+           r"|siemens (energy|gamesa)|fluence|form energy|peak energy|lunar energy|span|energyhub|voltus|gridware|tesla|rivian"
+           r"|lucid|harbinger|proterra|chargepoint|evgo|electrify america|terawatt|flo ev|quantumscape|solid power|sila"
+           r"|group14|redwood materials|lg energy solution|sk on|panasonic energy|kobold metals|kairos power|oklo|terrapower"
+           r"|valar atomics|general matter|helion|commonwealth fusion|x-energy|nuscale|westinghouse|constellation|fervo"
+           r"|antora|rondo|twelve|crusoe|base power|veregy|advanced energy|national grid|dominion energy"
+           r"|american electric power|duke energy|southern company|iso new england|national renewable energy laboratory|nrel"
+           r"|california energy commission|opower|gotion)\b")),
+    "Semiconductors": (
+        rx(r"\b(semiconductors?|wafers?|fab|asic|vlsi|rtl|silicon|chips?|foundry|(photo)?lithography|etch|thin films?"
+           r"|analog|mixed[- ]signal|photonics?|soc|fpga|physical design|design verification|rfic|dram|nand|hbm|process integration"
+           r"|yield|pcvd|cvd|integrated circuits?|ics?)\b"),
+        rx(r"\b(intel|micron|tsmc|samsung (austin )?semiconductor|globalfoundries|texas instruments|analog devices|microchip"
+           r"|onsemi|on semiconductor|wolfspeed|skywater|nxp|infineon|stmicroelectronics|renesas|qorvo|skyworks|marvell"
+           r"|broadcom|qualcomm|amd|advanced micro devices|nvidia|applied materials|lam research|kla|asml|tokyo electron"
+           r"|axcelis|entegris|onto innovation|teradyne|amkor|cirrus logic|lattice semiconductor|silicon lab(oratorie)?s"
+           r"|semtech|navitas|monolithic power|synopsys|cadence design|arm|mediatek|astera labs|lightmatter|psiquantum"
+           r"|tenstorrent|cerebras|etched|d-matrix|matx|sambanova|celestial ai|ayar labs|sk hynix|kioxia|western digital"
+           r"|seagate|tetramem)\b")),
+    "Transportation and infrastructure": (
+        rx(r"\b(civil|transportation|transit|bridges?|highways?|roadways?|traffic engineer\w*|rail(road|way)?|structural"
+           r"|geotechnical|construction|airports?|water resources|wastewater|stormwater|ports?|marine engineer|surveyor"
+           r"|urban planner|field/office engineer|public works)\b"),
+        rx(r"\b(aecom|hntb|wsp|kimley[- ]horn|stv|hdr|tylin|parsons|gannett fleming|burns (&|and|\+) mcdonnell|stantec|arup"
+           r"|benesch|michael baker|vhb|vanasse hangen|langan|terracon|kiewit|skanska|suffolk|turner construction|mortenson"
+           r"|clark construction|granite construction|whitman, requardt|mott macdonald|jacobs|kpff|pennoni|labella|trilon"
+           r"|mass\. electric|weeks marine|bnsf|union pacific|norfolk southern|csx|amtrak|alstom|wabtec|siemens mobility"
+           r"|department of transportation|transit|metropolitan transportation authority|port authority|caltrans|glydways)\b")),
+}
+NOT_INFRASTRUCTURE = rx(r"\b(cloud|data|ai|ml|software|it|security)([ -/]+\w+)? infrastructure\b|site reliability|usb|serial")
+
+
+def industries_of(company, title):
+    found = [n for n, (words, firms) in INDUSTRIES.items() if words.search(title) or firms.search(company)]
+    return [n for n in found if n != "Transportation and infrastructure" or not NOT_INFRASTRUCTURE.search(title)]
 
 
 def field_of(title):
@@ -379,10 +427,12 @@ def build(results, previous, now):
                 field, level = field_of(r["title"]), level_of(r["title"], curated is True)
                 metros = metros_of(r["locations"])
                 degree = r.get("degree", "")
-                if metros and not degree and DEGREE_WORK.search(r["title"]) and not NO_DEGREE_WORK.search(r["title"]):
+                followed = bool(metros) or (industries_of(r["company"], r["title"]) and
+                                            "US" in map(country_of, r["locations"]))
+                if followed and not degree and DEGREE_WORK.search(r["title"]) and not NO_DEGREE_WORK.search(r["title"]):
                     degree = "likely"
-                if metros and degree:
-                    # in these cities, any degree job counts
+                if followed and degree:
+                    # in these cities and industries, any degree job counts
                     field = field or ("science" if SCIENCE.search(r["title"]) else "business")
                 if field and level and r["url"] and r["company"]:
                     candidates.append({"id": key_of(r["company"], r["title"]), **r, "field": field, "level": level,
@@ -394,7 +444,7 @@ def build(results, previous, now):
             # Feeds with rough ages ("1w") would drift daily, so the first date we saw sticks.
             j["posted"] = min(j["posted"], now, old_posted.get(j["id"], now))
             limit = (BOARD_MAX_AGE_DAYS if not curated else
-                     CITY_MAX_AGE_DAYS if metros_of(j["locations"]) else MAX_AGE_DAYS)
+                     CITY_MAX_AGE_DAYS if metros_of(j["locations"]) or industries_of(j["company"], j["title"]) else MAX_AGE_DAYS)
             if now - j["posted"] > limit * DAY:
                 continue
             kept = jobs.setdefault(j["id"], j)
@@ -408,6 +458,7 @@ def build(results, previous, now):
     for j in jobs.values():
         j.pop("houston", None)
         j["metros"] = metros_of(j["locations"])
+        j["industries"] = industries_of(j["company"], j["title"])
         j["countries"] = sorted({country_of(p) for p in j["locations"]} or {"Other"})
     for r in report:
         r["jobs"] = sum(j["source"] == r["name"] for j in jobs.values())
@@ -454,6 +505,7 @@ def main():
         visited.update((f[0], f) for f in fast)
     data = build([visited[s[0]] for s in todo], previous, now)
     data["metros"] = list(METROS)
+    data["industries"] = list(INDUSTRIES)
     data["employers"] = employer_links(json.loads(COMPANIES.read_text()))
     for s in data["sources"]:
         print(f"{'ok  ' if s['ok'] else 'FAIL'} {s['name']:<22} {s['jobs']:>5} jobs  {s['error']}")
@@ -464,6 +516,8 @@ def main():
     OUT.write_text(json.dumps(head, ensure_ascii=False)[:-1] + ', "jobs": [\n' + rows + "\n]}\n")
     n = [sum(j["field"] == f for j in data["jobs"]) for f in ("software", "manufacturing", "science", "business")]
     print(f"{len(data['jobs'])} jobs: {n[0]} software, {n[1]} manufacturing, {n[2]} science, {n[3]} business")
+    for i in INDUSTRIES:
+        print(f"  {i:<34} {sum(i in j['industries'] for j in data['jobs']):>4} jobs")
     for m in METROS:
         here = [j for j in data["jobs"] if m in j["metros"]]
         print(f"  {m:<14} {len(here):>4} jobs, {sum(bool(j['degree']) for j in here)} needing a degree")

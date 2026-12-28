@@ -47,6 +47,21 @@ class Filters(unittest.TestCase):
             self.assertEqual(s.metros_of([place]), [want] if want else [], place)
         self.assertEqual(s.country_of("LA"), "US")
 
+    def test_industries(self):
+        E, S, T = s.INDUSTRIES
+        for (company, title), want in {
+            ("First Solar", "Process Engineer I"): [E], ("X", "Energy Storage-Quality Engineer I"): [E],
+            ("X", "Graduate Electrical Power Engineer"): [E], ("X", "Power Management IC Designer"): [S],
+            ("Micron Technology", "Accountant I"): [S], ("X", "ASIC Design Engineer New Grad"): [S],
+            ("HNTB", "Engineer I"): [T], ("X", "Entry-Level Civil Engineer"): [T], ("X", "Bridge Engineer - Entry Level"): [T],
+            ("X", "Software Engineer (Data Infrastructure)"): [], ("X", "Software Engineer I"): [], ("Intelsat", "Engineer I"): [],
+        }.items():
+            self.assertEqual(s.industries_of(company, title), want, title)
+
+    def test_industry_jobs_kept_across_the_us_only(self):
+        kept = lambda place: len(s.build([("J", "", "strict", [raw("Entry-Level Civil Engineer", place=place)])], {}, NOW)["jobs"])
+        self.assertEqual([kept("Boise, ID"), kept("Leeds, UK")], [1, 0])
+
     def test_country(self):
         for place, want in {"Austin, TX": "US", "Remote in USA": "US", "Toronto, ON": "Canada", "London, UK": "UK",
                             "Newton, New Jersey": "US", "Berlin, Germany": "Other"}.items():

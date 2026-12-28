@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>New grad job board</title>
-<meta name="claude:search" content="A job board of entry-level and new grad openings in software engineering and manufacturing, plus science, data and business jobs needing a degree in twelve US metro areas such as New York, Atlanta, Orange County and Raleigh. Pick a city, search, and filter by field, country and age, then save jobs or mark them applied. A bold orange header sits over a plain list grouped by posting day. Also: job tracker, job scraper, early career listings.">
+<meta name="claude:search" content="A job board of entry-level and new grad openings in software engineering and manufacturing, plus science, data and business jobs needing a degree in twelve US metro areas such as New York, Atlanta, Orange County and Raleigh. Also follows clean energy, semiconductors, and transportation and infrastructure across the US. Pick a city or industry, search, and filter by field, country and age, then save jobs or mark them applied. A bold orange header sits over a plain list grouped by posting day. Also: job tracker, job scraper, early career listings.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
 <style>
@@ -72,6 +72,9 @@ footer p{max-width:70ch;margin:0 0 10px}footer a{color:var(--link)}
   <div class="cities" id="cities" role="group" aria-label="City">
     <button data-c="">Anywhere</button>
   </div>
+  <div class="cities" id="industries" role="group" aria-label="Industry">
+    <button data-i="">Any industry</button>
+  </div>
 </header>
 <main>
   <div class="bar">
@@ -93,7 +96,7 @@ footer p{max-width:70ch;margin:0 0 10px}footer a{color:var(--link)}
 </main>
 <footer>
   <p id="sources"></p>
-  <p>Always check the employer's page: a job can close, or ask for more than its title suggests. Cities include their suburbs. Jobs drop off after 45 days, 120 in the listed cities, or 180 on an employer's own board. “Usually needs a degree” is judged from the job title. Saved, applied and hidden marks stay in this browser only.</p>
+  <p>Always check the employer's page: a job can close, or ask for more than its title suggests. Cities include their suburbs. Industries are judged from the employer and job title, across the US. Jobs drop off after 45 days, 120 in the listed cities and industries, or 180 on an employer's own board. “Usually needs a degree” is judged from the job title. Saved, applied and hidden marks stay in this browser only.</p>
 </footer>
 <script>
 {
@@ -103,7 +106,7 @@ let store={marks:{},filters:{}};
 try{store={...store,...JSON.parse(localStorage.getItem(KEY))}}catch{}
 const persist=()=>{try{localStorage.setItem(KEY,JSON.stringify(store))}catch{}};
 const fields=['q','country','age','mine'];
-let jobs=[], field=store.filters.field||'', city=store.filters.city||'', shown=PAGE;
+let jobs=[], field=store.filters.field||'', city=store.filters.city||'', industry=store.filters.industry||'', shown=PAGE;
 if(field==='houston'){field='degree';city='Houston'} // saved by an earlier version
 for(const id of fields)$(id).value=store.filters[id]||'';
 $('stated').checked=!!store.filters.stated;
@@ -117,6 +120,7 @@ const matches=j=>{
   const mark=store.marks[j.id]||'', want=$('mine').value;
   if(want?mark!==want:mark==='hidden')return false;
   if(city&&!j.metros.includes(city))return false;
+  if(industry&&!j.industries.includes(industry))return false;
   if($('country').value&&!j.countries.includes($('country').value))return false;
   if($('age').value&&Date.now()-j.posted*1000>$('age').value*DAY)return false;
   if($('stated').checked&&j.level!=='stated')return false;
@@ -155,24 +159,27 @@ function draw(){
   $('count').textContent=list.length?`Showing ${Math.min(shown,list.length)} of ${list.length.toLocaleString()}, newest first`:'';
   $('employers').hidden=city!=='Houston';
   for(const b of $('cities').children)b.setAttribute('aria-pressed',b.dataset.c===city);
+  for(const b of $('industries').children)b.setAttribute('aria-pressed',b.dataset.i===industry);
   $('empty').hidden=!!list.length;$('more').hidden=list.length<=shown;
 }
 const changed=()=>{
-  shown=PAGE;store.filters={field,city,stated:$('stated').checked};
+  shown=PAGE;store.filters={field,city,industry,stated:$('stated').checked};
   for(const id of fields)store.filters[id]=$(id).value;
   persist();draw();
 };
 for(const id of [...fields,'stated'])$(id).addEventListener('input',changed);
 $('tabs').onclick=e=>{const b=e.target.closest('button');if(b){field=b.dataset.f;changed()}};
 $('cities').onclick=e=>{const b=e.target.closest('button');if(b){city=b.dataset.c;changed()}};
+$('industries').onclick=e=>{const b=e.target.closest('button');if(b){industry=b.dataset.i;changed()}};
 $('more').onclick=()=>{shown+=PAGE;draw()};
-$('reset').onclick=()=>{for(const id of fields)$(id).value='';$('stated').checked=false;field='';city='';changed()};
+$('reset').onclick=()=>{for(const id of fields)$(id).value='';$('stated').checked=false;field='';city='';industry='';changed()};
 
 fetch('jobs.json',{cache:'no-cache'}).then(r=>{if(!r.ok)throw Error(r.status);return r.json()}).then(d=>{
   jobs=d.jobs.map(j=>({...j,text:[j.title,j.company,...j.locations].join(' ').toLowerCase()}));
   const when=new Date(d.updated*1000), old=Date.now()-when>2*DAY;
   $('updated').textContent=`Last checked ${when.toLocaleString('en-US',{month:'long',day:'numeric',hour:'numeric',minute:'2-digit'})}`+(old?'. The daily check has not run for over two days.':'');
   $('cities').append(...d.metros.map(m=>{const b=el('button',{textContent:m});b.dataset.c=m;return b}));
+  $('industries').append(...d.industries.map(m=>{const b=el('button',{textContent:m});b.dataset.i=m;return b}));
   $('employers').querySelector('.links').append(...(d.employers||[]).map(s=>el('a',{href:s.url,target:'_blank',rel:'noopener',textContent:s.name})));
   const feeds=d.sources.filter(s=>s.url), boards=new Set(d.sources.filter(s=>!s.url&&s.ok).map(s=>s.name.split(' (')[0])).size;
   $('sources').append('Job data credit: ');

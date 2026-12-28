@@ -21,6 +21,13 @@ Charlotte, Orlando, Tampa and Raleigh have the fewest jobs. Find which career sy
 - [ ] **Orange County:** Edwards Lifesciences, Boeing, Anduril (already read), Blizzard, Masimo, Disneyland
 - [ ] **Links for every city.** Give each city the "search employers directly" list that Houston has.
 
+## Industries: clean energy, semiconductors, infrastructure
+
+- [ ] **Search links for the big employers** whose sites block automatic checks: NextEra, GE Vernova, Siemens Energy, Duke Energy; Intel, Micron, TSMC Arizona, Texas Instruments, Samsung Austin, Applied Materials, Lam Research; AECOM, HDR, Kimley-Horn, Kiewit, Burns & McDonnell.
+- [ ] **State transportation departments.** Many run trainee engineer programs: Caltrans, TxDOT, NCDOT, GDOT, FDOT, NYSDOT, Illinois DOT.
+- [ ] **Skilled programs with a degree track:** national labs (NREL, Argonne, Oak Ridge, Sandia) and utility rotation programs.
+- [ ] **You:** if you plan to be a civil, structural or power engineer, check when you can take the FE exam. Many of these jobs ask for it.
+
 ## 3. Better matches
 
 - [ ] **Work authorization and clearance.** Flag jobs that need US citizenship or a clearance, and jobs that say they sponsor visas.
