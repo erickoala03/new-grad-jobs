@@ -4,6 +4,7 @@ anywhere, plus degree jobs of any kind in the cities listed in METROS.
 
 Standard library only. Run:  python3 scraper.py
 """
+import calendar
 import html
 import json
 import re
@@ -33,6 +34,11 @@ ZAPPLY = [
 ]
 
 
+JOBRIGHT = [RAW + f"jobright-ai/2026-{field}-New-Grad/master/README.md" for field in (
+    "Software-Engineer", "Engineering", "Data-Analysis", "Business-Analyst", "Account", "Management", "Marketing",
+    "HR", "Consultant", "Design", "Product-Management", "Education", "Public-Sector")]
+
+
 def rx(pattern):
     return re.compile(pattern, re.I)
 
@@ -50,7 +56,7 @@ ENTRY = rx(
 # Stronger wording that outweighs a stray "Lead" or "Manager" in a title.
 GRAD = rx(r"\b(new[ -]?(college )?grad(uate)?s?|graduates?|entry[ -]?level|early[ -]career|junior|trainee)\b")
 SENIOR = rx(
-    r"^associate,|\b(counsel|senior|sr|staff(?! new grad)|principal|lead|manager|mgr|director|head|vp|chief|architect"
+    r"^associate,|(investment banking|private equity|leveraged finance) associate|\b(counsel|senior|sr|staff(?! new grad)|principal|lead|manager|mgr|director|head|vp|chief|architect"
     r"|experienced|supervisor|mid[ -]?level|expert|l[2-9])\b"
 )
 LEVEL_2_UP = rx(r"\b(ii|iii|iv|v|level [2-9]|(engineer|developer|technician|programmer|analyst|scientist"
@@ -100,9 +106,16 @@ def level_of(title, curated):
 
 # Work that normally needs a degree, judged from the title alone.
 DEGREE_WORK = rx(r"\b(engineer(ing)?|developer|scientist|geolog\w*|geophysic\w*|geoscien\w*|petrophysic\w*|landman"
-                 r"|analyst|accountant|auditor|economist|chemist|consultant|attorney|trader|trading|finance"
-                 r"|registered nurse|(development|graduate|rotational?) program)\b")
-NO_DEGREE_WORK = rx(r"\b(technician|operator|assembler|machinist|clerk|assistant)\b")
+                 r"|analyst|accountant|auditor|economist|chemist|biologist|statistician|actuar\w*|underwriter|consultant"
+                 r"|attorney|paralegal|trader|trading|finance|registered nurse|social worker|(urban|city|media) planner"
+                 r"|(development|graduate|rotational?) program"
+                 r"|(tax|audit|assurance|advisory|marketing|communications|public relations|hr|human resources|policy"
+                 r"|procurement|consulting|investment|banking)( \w+)? (associate|specialist|coordinator|staff))\b")
+NO_DEGREE_WORK = rx(r"\b(technician|operator|assembler|machinist|clerk|assistant|cashier|retail|warehouse|driver"
+                    r"|tax preparer)\b")
+# How the city jobs outside software and manufacturing are grouped.
+SCIENCE = rx(r"\b(engineer(ing)?|scientist|scientific|geo\w+|petro\w+|chemist|biologist|statistic\w*|quantitative|quant"
+             r"|data|ai|machine learning|ml|research(er)?|hardware|laboratory|lab|designer)\b")
 
 
 # ---------- Locations ----------
@@ -112,7 +125,8 @@ METROS = {
     "Houston": rx(r"\b(houston|the woodlands|sugar land|league city|texas city|galveston|baytown|pearland|conroe|tomball"
                   r"|(katy|spring|pasadena|deer park|la porte|webster|stafford|humble|cypress|freeport|channelview)"
                   r",? (tx|texas))\b"),
-    "New York": rx(r"\b(nyc|new york city|new york, (ny|new york|us|united states)|brooklyn|manhattan|long island city"
+    "New York": rx(r"\b(nyc|new york city|new york, (ny|new york)|(?<!, )new york, (us|united states)"
+                   r"|brooklyn(?! park)|manhattan(?! beach|,? ks|,? kansas)|long island city"
                    r"|staten island|(jersey city|hoboken|newark),? (nj|new jersey))\b|^new york(?=$|[ ,]*[-(])"),
     "Washington DC": rx(r"\bwashington,? *(dc|d\.c\.|district of columbia)|^(washington )?d\.?c\.?$|\bdc[- ]washington\b"
                         r"|\b(arlington|alexandria|mclean|reston|herndon|tysons( corner)?|vienna|fairfax|falls church"
@@ -122,11 +136,24 @@ METROS = {
                         r"|santa clara|cupertino|redwood city|san mateo|foster city|san jose|milpitas|emeryville"
                         r"|san bruno|burlingame|los gatos|san carlos|(oakland|berkeley|fremont|hayward|pleasanton|livermore"
                         r"|campbell|newark),? (ca|california))\b|^sf\b"),
-    "Los Angeles": rx(r"\b(los angeles|santa monica|culver city|el segundo|long beach|(hawthorne|pasadena|burbank"
+    "Los Angeles": rx(r"\b(los angeles|santa monica|culver city|el segundo|manhattan beach|long beach|(hawthorne|pasadena|burbank"
                       r"|glendale|torrance|inglewood|gardena|palmdale|venice|playa vista|woodland hills),? (ca|california))\b"
                       r"|^la$"),
     "Chicago": rx(r"\b(chicago|(evanston|naperville|schaumburg|oak ?brook|rosemont|deerfield|northbrook|skokie"
                   r"|lake forest|itasca|lisle|downers grove|lincolnshire|vernon hills|lake zurich|elk grove village),? (il|illinois))\b"),
+    "Orange County": rx(r"\b(orange county|irvine|costa mesa|newport beach|anaheim|santa ana|tustin|aliso viejo"
+                        r"|huntington beach|seal beach|garden grove|mission viejo|san clemente|fountain valley|buena park"
+                        r"|foothill ranch|laguna \w+|(fullerton|brea|cypress|lake forest|orange),? (ca|california))\b"),
+    "Atlanta": rx(r"\b(atlanta|alpharetta|sandy springs|dunwoody|norcross|peachtree \w+|kennesaw|johns creek|suwanee"
+                  r"|(marietta|duluth|roswell|smyrna|decatur|lawrenceville|cumming|covington|buford|college park),? (ga|georgia))\b"),
+    "Raleigh": rx(r"\b(raleigh|research triangle|chapel hill|(durham|cary|morrisville|apex|holly springs|wake forest"
+                  r"|garner),? (nc|north carolina))\b"),
+    "Charlotte": rx(r"\b((charlotte|concord|huntersville|matthews|mooresville|davidson|gastonia),? (nc|north carolina)"
+                    r"|(nc|north carolina)[ -]+charlotte|(fort mill|rock hill),? (sc|south carolina))\b|^charlotte$"),
+    "Orlando": rx(r"\b(orlando|lake mary|kissimmee|altamonte springs|lake buena vista"
+                  r"|(winter park|maitland|sanford|celebration|oviedo),? (fl|florida))\b"),
+    "Tampa": rx(r"\b(tampa|pinellas park|(clearwater|(st\.?|saint) petersburg|largo|brandon|oldsmar|lutz|riverview)"
+                r",? (fl|florida))\b"),
 }
 HOUSTON = METROS["Houston"]
 
@@ -235,6 +262,21 @@ def parse_zapply(text, now):
     return jobs
 
 
+JOBRIGHT_ROW = re.compile(r"^\| (?:\*\*\[(.+?)\]\(.*?\)\*\*|↳) \| \*\*\[(.+?)\]\((https://jobright\.ai/\S+?)\)\*\*"
+                          r" \| (.*?) \| .*? \| (\w{3} \d{1,2}) \|", re.M)
+
+
+def parse_jobright(text, now):
+    today, company, jobs = time.gmtime(now), "", []
+    for name, title, url, place, date in JOBRIGHT_ROW.findall(text):
+        company = name or company  # an arrow means "same company as above"
+        d = time.strptime(f"{date} 2024", "%b %d %Y")  # the feed gives no year; 2024 allows Feb 29
+        year = today.tm_year - ((d.tm_mon, d.tm_mday) > (today.tm_mon, today.tm_mday + 1))
+        posted = calendar.timegm((year, d.tm_mon, d.tm_mday, 0, 0, 0))
+        jobs.append(raw_job(company, title, [place], url, posted))
+    return jobs
+
+
 def parse_greenhouse(text, name):
     return [raw_job(name, j["title"], re.split(r"\s*[;|]\s*", (j.get("location") or {}).get("name") or ""),
                     j["absolute_url"], iso_to_epoch(j.get("first_published") or j["updated_at"]))
@@ -314,6 +356,9 @@ def sources(now):
     out.append(("Zapply", gh + "zapplyjobs/New-Grad-Jobs-2027", True,
                 lambda: [j for u in ZAPPLY for j in parse_zapply(fetch(u), now)]))
     out.append(("vanshb03", gh + "vanshb03/New-Grad-2027", True, lambda: parse_listings(fetch(VANSH))))
+    # Jobright's lists are broad, so "strict": the title itself must say entry level.
+    out.append(("Jobright", gh + "jobright-ai/2026-Engineering-New-Grad", "strict",
+                lambda: [j for u in JOBRIGHT for j in parse_jobright(fetch(u), now)]))
     return out
 
 
@@ -331,13 +376,14 @@ def build(results, previous, now):
         if ok:
             candidates = []
             for r in found:
-                field, level = field_of(r["title"]), level_of(r["title"], curated)
+                field, level = field_of(r["title"]), level_of(r["title"], curated is True)
                 metros = metros_of(r["locations"])
                 degree = r.get("degree", "")
                 if metros and not degree and DEGREE_WORK.search(r["title"]) and not NO_DEGREE_WORK.search(r["title"]):
                     degree = "likely"
                 if metros and degree:
-                    field = field or "other"  # in these cities, any degree job counts
+                    # in these cities, any degree job counts
+                    field = field or ("science" if SCIENCE.search(r["title"]) else "business")
                 if field and level and r["url"] and r["company"]:
                     candidates.append({"id": key_of(r["company"], r["title"]), **r, "field": field, "level": level,
                                        "degree": degree, "source": name})
@@ -407,6 +453,7 @@ def main():
             time.sleep(WORKDAY_GAP)
         visited.update((f[0], f) for f in fast)
     data = build([visited[s[0]] for s in todo], previous, now)
+    data["metros"] = list(METROS)
     data["employers"] = employer_links(json.loads(COMPANIES.read_text()))
     for s in data["sources"]:
         print(f"{'ok  ' if s['ok'] else 'FAIL'} {s['name']:<22} {s['jobs']:>5} jobs  {s['error']}")
@@ -415,8 +462,8 @@ def main():
     head = {k: v for k, v in data.items() if k != "jobs"}
     rows = ",\n".join(json.dumps(j, ensure_ascii=False) for j in data["jobs"])
     OUT.write_text(json.dumps(head, ensure_ascii=False)[:-1] + ', "jobs": [\n' + rows + "\n]}\n")
-    n = [sum(j["field"] == f for j in data["jobs"]) for f in ("software", "manufacturing")]
-    print(f"{len(data['jobs'])} jobs: {n[0]} software, {n[1]} manufacturing")
+    n = [sum(j["field"] == f for j in data["jobs"]) for f in ("software", "manufacturing", "science", "business")]
+    print(f"{len(data['jobs'])} jobs: {n[0]} software, {n[1]} manufacturing, {n[2]} science, {n[3]} business")
     for m in METROS:
         here = [j for j in data["jobs"] if m in j["metros"]]
         print(f"  {m:<14} {len(here):>4} jobs, {sum(bool(j['degree']) for j in here)} needing a degree")

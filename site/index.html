@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>New grad job board</title>
-<meta name="claude:search" content="A job board of entry-level and new grad openings in software engineering and manufacturing, plus degree jobs of any kind in New York, San Francisco, Los Angeles, Chicago, Washington DC and Houston. Pick a city, search, and filter by field, country and age, then save jobs or mark them applied. A bold orange header sits over a plain list grouped by posting day. Also: job tracker, job scraper, early career listings.">
+<meta name="claude:search" content="A job board of entry-level and new grad openings in software engineering and manufacturing, plus science, data and business jobs needing a degree in twelve US metro areas such as New York, Atlanta, Orange County and Raleigh. Pick a city, search, and filter by field, country and age, then save jobs or mark them applied. A bold orange header sits over a plain list grouped by posting day. Also: job tracker, job scraper, early career listings.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
 <style>
@@ -16,7 +16,7 @@ header,main,footer{padding-inline:max(16px,calc((100vw - 1120px)/2))}
 header{background:var(--hi);color:var(--on);padding-block:clamp(24px,4vw,44px) 20px}
 h1{font:700 clamp(34px,6vw,52px)/1.05 "Barlow Condensed",Impact,sans-serif;margin:0 0 6px;text-wrap:balance}
 header p{margin:0 0 22px;font-weight:500}
-.tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.tabs{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
 button,input,select{font:inherit;font-size:16px;color:inherit;min-height:44px;border-radius:6px}
 button{cursor:pointer}
 :focus-visible{outline:3px solid var(--link);outline-offset:2px}
@@ -53,7 +53,8 @@ li.applied a{color:var(--soft)}
 .links a:hover{text-decoration:underline}
 footer{margin-top:48px;padding-block:28px 40px;background:var(--fill);color:var(--soft)}
 footer p{max-width:70ch;margin:0 0 10px}footer a{color:var(--link)}
-@media(max-width:600px){li{grid-template-columns:minmax(0,1fr)}.tabs{grid-template-columns:repeat(2,minmax(0,1fr))}.tabs button{padding:8px 10px}.bar select{flex:1 1 40%}}
+@media(max-width:900px){.tabs{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:600px){.cities{flex-wrap:nowrap;overflow-x:auto;margin-inline:-16px;padding:3px 16px}.cities button{flex:none}li{grid-template-columns:minmax(0,1fr)}.tabs{grid-template-columns:repeat(2,minmax(0,1fr))}.tabs button{padding:8px 10px}.bar select{flex:1 1 40%}}
 </style>
 </head>
 <body>
@@ -64,10 +65,12 @@ footer p{max-width:70ch;margin:0 0 10px}footer a{color:var(--link)}
     <button data-f="" aria-pressed="true"><b>–</b>All jobs</button>
     <button data-f="software" aria-pressed="false"><b>–</b>Software</button>
     <button data-f="manufacturing" aria-pressed="false"><b>–</b>Manufacturing</button>
+    <button data-f="science" aria-pressed="false"><b>–</b>Science and data</button>
+    <button data-f="business" aria-pressed="false"><b>–</b>Business</button>
     <button data-f="degree" aria-pressed="false"><b>–</b>Needs a degree</button>
   </div>
   <div class="cities" id="cities" role="group" aria-label="City">
-    <button data-c="">Anywhere</button><button data-c="New York">New York</button><button data-c="San Francisco">San Francisco Bay</button><button data-c="Los Angeles">Los Angeles</button><button data-c="Chicago">Chicago</button><button data-c="Washington DC">Washington DC</button><button data-c="Houston">Houston</button>
+    <button data-c="">Anywhere</button>
   </div>
 </header>
 <main>
@@ -169,6 +172,7 @@ fetch('jobs.json',{cache:'no-cache'}).then(r=>{if(!r.ok)throw Error(r.status);re
   jobs=d.jobs.map(j=>({...j,text:[j.title,j.company,...j.locations].join(' ').toLowerCase()}));
   const when=new Date(d.updated*1000), old=Date.now()-when>2*DAY;
   $('updated').textContent=`Last checked ${when.toLocaleString('en-US',{month:'long',day:'numeric',hour:'numeric',minute:'2-digit'})}`+(old?'. The daily check has not run for over two days.':'');
+  $('cities').append(...d.metros.map(m=>{const b=el('button',{textContent:m});b.dataset.c=m;return b}));
   $('employers').querySelector('.links').append(...(d.employers||[]).map(s=>el('a',{href:s.url,target:'_blank',rel:'noopener',textContent:s.name})));
   const feeds=d.sources.filter(s=>s.url), boards=new Set(d.sources.filter(s=>!s.url&&s.ok).map(s=>s.name.split(' (')[0])).size;
   $('sources').append('Job data credit: ');

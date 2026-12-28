@@ -1,6 +1,6 @@
 # New grad job board
 
-A website listing entry-level software and manufacturing jobs, plus entry-level degree jobs of any kind in New York, San Francisco, Los Angeles, Chicago, Washington DC and Houston, suburbs included. GitHub checks for new ones every day, for free.
+A website listing entry-level software and manufacturing jobs, plus entry-level degree jobs of any kind in twelve US metro areas, suburbs included: Houston, New York, Washington DC, the San Francisco Bay Area, Los Angeles, Orange County, Chicago, Atlanta, Raleigh, Charlotte, Orlando and Tampa. GitHub checks for new ones every day, for free.
 
 ## Put it online
 
@@ -24,6 +24,7 @@ Needs Python 3.11 or newer and nothing else.
 - [Simplify](https://github.com/SimplifyJobs/New-Grad-Positions)
 - [Zapply](https://github.com/zapplyjobs/New-Grad-Jobs-2027), whose terms require the credit link in the site footer and forbid resubmitting listings to job aggregators
 - [vanshb03](https://github.com/vanshb03/New-Grad-2027)
+- [Jobright](https://github.com/jobright-ai/2026-Engineering-New-Grad) lists for 13 fields, keeping only titles that state entry level
 
 LinkedIn, Indeed and Handshake are not included: they do not offer open access to their listings.
 
@@ -35,7 +36,7 @@ The feed addresses contain "2027". When next year's lists appear, update the add
 - **Add a Houston employer that uses Workday:** `https://kbr.wd5.myworkdayjobs.com/KBR_Careers` means board `workday`, id `kbr.wd5/KBR_Careers`. Only its Houston-area jobs are read, when Workday allows it.
 - **Change the job types:** edit the `SOFTWARE`, `MANUFACTURING`, `ENTRY` and `SENIOR` word lists in `scraper.py`.
 - **Keep jobs longer:** change `MAX_AGE_DAYS` (45), `CITY_MAX_AGE_DAYS` (120, for the listed cities) or `BOARD_MAX_AGE_DAYS` (180, for employers' own boards).
-- **Add a city:** add it to `METROS` in `scraper.py` and add a button in `site/index.html`.
+- **Add a city:** add it to `METROS` in `scraper.py`. Its button appears by itself.
 
 ## City jobs
 

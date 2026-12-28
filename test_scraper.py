@@ -35,10 +35,15 @@ class Filters(unittest.TestCase):
 
     def test_metros(self):
         for place, want in {"NYC": "New York", "New York, New York, United States": "New York", "New York": "New York",
-                            "New York-Office(27th St)": "New York", "Rome, NY": None, "Washington, District Of Columbia": "Washington DC",
+                            "New York-Office(27th St)": "New York", "Rome, NY": None, "Rochester, New York, United States": None,
+                            "New York, United States": "New York", "Brooklyn Park, MN": None, "Manhattan Beach, CA": "Los Angeles", "Washington, District Of Columbia": "Washington DC",
                             "Arlington, VA": "Washington DC", "DC-Washington": "Washington DC", "Arlington, TX": None, "Seattle, Washington": None, "Washington": None,
                             "SF": "San Francisco", "San Jose, CA": "San Francisco", "LA": "Los Angeles", "Ruston, LA": None,
-                            "Pasadena, CA": "Los Angeles", "Pasadena, TX": "Houston", "Chicago, IL": "Chicago"}.items():
+                            "Pasadena, CA": "Los Angeles", "Pasadena, TX": "Houston", "Chicago, IL": "Chicago",
+                            "Costa Mesa, California, United": "Orange County", "Lake Forest, CA": "Orange County",
+                            "Lake Forest, IL": "Chicago", "GA Atlanta": "Atlanta", "Durham, NC": "Raleigh", "Durham, NH": None,
+                            "North Carolina - Charlotte": "Charlotte", "Charlottesville, VA": None, "Port Charlotte, FL": None,
+                            "FL - Orlando": "Orlando", "St. Petersburg/Tampa, FL": "Tampa", "Saint Petersburg, Florida": "Tampa"}.items():
             self.assertEqual(s.metros_of([place]), [want] if want else [], place)
         self.assertEqual(s.country_of("LA"), "US")
 
@@ -55,6 +60,15 @@ class Parsers(unittest.TestCase):
         self.assertEqual(s.parse_zapply(row, NOW), [
             {"company": "Graco", "title": "Manufacturing Engineer I", "locations": ["Dayton, MN"],
              "url": "https://g.test/j/1", "posted": NOW - 2 * s.DAY}])
+
+    def test_jobright(self):
+        text = ("| **[Acme](http://a.test)** | **[Tax Associate I](https://jobright.ai/jobs/info/1?utm_source=1)** | Tampa, FL, United States | On Site | Jan 14 |\n"
+                "| ↳ | **[Auditor I](https://jobright.ai/jobs/info/2)** | Tampa, FL, United States | Hybrid | Dec 28 |\n")
+        a, b = s.parse_jobright(text, NOW)  # NOW is 2027-01-15
+        self.assertEqual((a["company"], a["url"], a["posted"]), ("Acme", "https://jobright.ai/jobs/info/1", 1799884800))
+        self.assertEqual((b["company"], b["posted"]), ("Acme", 1798416000))
+        kept = lambda title: len(s.build([("J", "", "strict", [s.raw_job("A", title, ["Tampa, FL"], "https://x.test", NOW)])], {}, NOW)["jobs"])
+        self.assertEqual([kept("Tax Associate"), kept("Staff Accountant I"), kept("Accountant"), kept("Retail Associate")], [1, 0, 0, 0])
 
     def test_career_boards(self):
         g = s.parse_greenhouse('{"jobs":[{"title":"A","absolute_url":"https://a.test","location":{"name":"X; Y"},'

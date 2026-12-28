@@ -1,4 +1,11 @@
 [
+  {"name": "Celonis", "board": "greenhouse", "id": "celonis"},
+  {"name": "Veeva", "board": "lever", "id": "veeva"},
+  {"name": "Pendo", "board": "greenhouse", "id": "pendo"},
+  {"name": "Vast", "board": "greenhouse", "id": "vast"},
+  {"name": "Maven Clinic", "board": "greenhouse", "id": "mavenclinic"},
+  {"name": "Smartsheet", "board": "greenhouse", "id": "smartsheet"},
+  {"name": "Natera", "board": "greenhouse", "id": "natera"},
   {"name": "Twitch", "board": "greenhouse", "id": "twitch"},
   {"name": "Affirm", "board": "greenhouse", "id": "affirm"},
   {"name": "Appian", "board": "greenhouse", "id": "appian"},
