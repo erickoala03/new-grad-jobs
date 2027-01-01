@@ -129,7 +129,7 @@ class Houston(unittest.TestCase):
     def test_employer_links(self):
         self.assertEqual(s.employer_links([{"name": "K", "board": "workday", "id": "k.wd5/S"},
                                            {"name": "E", "board": "link", "id": "https://e.test/"}, {"name": "G", "board": "lever", "id": "g"}]),
-                         [{"name": "E", "url": "https://e.test/"}, {"name": "K", "url": "https://k.wd5.myworkdayjobs.com/S?q=Houston"}])
+                         [{"name": "E", "url": "https://e.test/", "city": "Houston"}, {"name": "K", "url": "https://k.wd5.myworkdayjobs.com/S?q=Houston", "city": "Houston"}])
 
     def test_no_matches_is_not_a_failure(self):
         self.assertTrue(s.build([("A", "", False, ([], 9))], {}, NOW)["sources"][0]["ok"])
@@ -201,6 +201,66 @@ class Requirements(unittest.TestCase):
         self.assertEqual(s.tidy_places(["NYC", "New York, New York, United States", "Austin, Texas", "Remote, United States",
                                         "Toronto, ON, Canada", "London, UK"]),
                          ["New York, NY", "Austin, TX", "Remote, United States", "Toronto, ON, Canada", "London, UK"])
+
+
+class PayAndDates(unittest.TestCase):
+    def test_graduation_date(self):
+        for (title, text), want in {
+            ("New Grad 2027 - Engineer I", ""): [202612, 202712, "2027 graduates"],
+            ("Civil Engineer (May 2027 Graduate)", ""): [202705, 202705, "May 2027 graduates"],
+            ("Auditor I - Summer 2027", ""): [202606, 202708, "Starts Summer 2027"],
+            ("Software Engineer Graduate - 2027 Start", ""): [202609, 202712, "Starts 2027"],
+            ("Engineer 1 - 20065069", ""): None, ("Engineer I", "Founded in 2026. We grew in 2027."): None,
+            ("Engineer I", "A student graduating between Fall 2026 and Summer 2027. Apply now."): [202608, 202708, "Graduating Fall 2026 to Summer 2027"],
+            ("Trader I", "Must be graduating August 2027 or prior"): [202508, 202708, "Graduating by Aug 2027"],
+            ("Consultant I", "Start Date: July 2027. If you have already graduated, apply to the April 2027 role."): [202607, 202707, "Starts Jul 2027"],
+        }.items():
+            self.assertEqual(s.grad_of(title, text), want, title + text)
+
+    def test_pay(self):
+        for text, want in {"Base salary range: $85,000 - $110,500 per year": "$85K–$110K a year", "Pay is $28.50 to $35/hour": "$28.50–$35 an hour",
+                           "The salary is $120k–$150k": "$120K–$150K a year", "salary: $120-150K": "", "We raised $50,000 - $90,000 for charity": "",
+                           "Pay: a sign-on bonus of $5,000 - $10,000": ""}.items():
+            self.assertEqual(s.pay_in(text), want, text)
+        self.assertEqual(s.greenhouse_details({"content": "&lt;p&gt;Hi&lt;/p&gt;", "pay_input_ranges": [
+            {"min_cents": 9000000, "max_cents": 10000000, "currency_type": "USD"},
+            {"min_cents": 8000000, "max_cents": 9500000, "currency_type": "USD"}]}), ("Hi", "$80K–$100K a year"))
+
+
+class ClosedPostings(unittest.TestCase):
+    def checked(self, answers, urls):
+        """Run the checker on web pages that answer with the given (status, redirect, page)."""
+        real, s.look = s.look, lambda url: answers[url]
+        try:
+            # one id, so that every page is due on the same day
+            return s.Checker().run([{"id": "", "url": u, "title": "Engineer I", "source": "A"} for u in urls], 0)
+        finally:
+            s.look = real
+
+    def test_only_a_clear_answer_closes_a_job(self):
+        found = self.checked({
+            "https://a.test/1": (302, "https://b.test/1", ""), "https://b.test/1": (404, "", ""),
+            "https://c.test/1": (200, "", "<p>This job has expired</p>"), "https://d.test/1": (200, "", "<script>'This job has expired'</script>Apply"),
+            "https://e.test/1": (403, "", ""), "https://f.test/1": (500, "", ""),
+        }, [f"https://{x}.test/1" for x in "acdef"])
+        self.assertEqual(sorted(u.split("/")[2][0] for u, r in found.items() if r[0]), ["a", "c"])
+
+    def test_site_that_calls_everything_closed_is_not_believed(self):
+        urls = [f"https://a.test/{i}" for i in range(5)]
+        self.assertEqual(self.checked({u: (404, "", "") for u in urls}, urls), {})
+
+    def test_another_source_replaces_a_closed_address(self):
+        a, b = raw(), {**raw(), "url": "https://y.test/2"}
+        d = s.build([("A", "", True, [a]), ("B", "", True, [b])], {}, NOW, {a["url"]: NOW})
+        self.assertEqual([j["url"] for j in d["jobs"]], ["https://y.test/2"])
+
+    def test_details_survive_a_day_without_an_answer(self):
+        d = s.build([("A", "", True, [raw()])], {}, NOW)
+        url = d["jobs"][0]["url"]
+        s.add_details(d, {url: (False, "$80K a year", [202701, 202706, "x"])}, {})
+        again = s.build([("A", "", True, [raw()])], d, NOW + s.DAY)
+        s.add_details(again, {}, d)
+        self.assertEqual((again["jobs"][0]["pay"], again["jobs"][0]["grad"][2]), ("$80K a year", "x"))
 
 
 if __name__ == "__main__":

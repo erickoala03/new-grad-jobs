@@ -11,12 +11,9 @@ Ordered by how many good jobs each step should add for the effort. "You" marks s
 
 ## 2. Thin cities
 
-Charlotte, Orlando, Tampa and Raleigh have the fewest jobs. Find which career system each employer uses, then add it to `companies.json`, or as a `link` if it blocks automatic checks.
+Charlotte, Orlando, Tampa and Raleigh have the fewest jobs. Add employers to `companies.json`, or as a `link` if they block automatic checks.
 
-- [ ] **Charlotte:** Bank of America, Truist, Wells Fargo, Duke Energy, Lowe's, Honeywell, Atrium Health
-- [ ] **Raleigh-Durham:** Red Hat, Cisco, IBM, SAS, Epic Games, Biogen, IQVIA, Fidelity
-- [ ] **Orlando:** Lockheed Martin, Siemens Energy, Disney, Universal, L3Harris, AdventHealth
-- [ ] **Tampa:** Raymond James, Jabil, Citi, USAA, TECO Energy, BayCare
+- [x] **Charlotte, Raleigh-Durham, Orlando, Tampa.** The biggest employers are search links; 30 others with offices there are read directly.
 - [ ] **Atlanta:** Delta, Home Depot, Coca-Cola, UPS, Southern Company, Cox, NCR
 - [ ] **Orange County:** Edwards Lifesciences, Boeing, Anduril (already read), Blizzard, Masimo, Disneyland
 - [ ] **Links for every city.** Give each city the "search employers directly" list that Houston has.
@@ -31,9 +28,9 @@ Charlotte, Orlando, Tampa and Raleigh have the fewest jobs. Find which career sy
 ## 3. Better matches
 
 - [x] **Work authorization and clearance.** Shown where a source or the title says so. Only one source gives visa details, so most jobs have no note.
-- [ ] **Graduation date.** Read "2027 graduates" or "Summer 2027 start" from titles and add a filter.
-- [ ] **Salary.** Show it where the source gives one; several states require it in postings.
-- [ ] **Closed jobs.** Test links on a schedule and drop dead ones sooner.
+- [x] **Graduation date.** Read from titles, and from the text of Greenhouse, Lever and Ashby postings.
+- [x] **Salary.** Shown for Greenhouse, Lever and Ashby postings that give one. Other job systems cannot be read.
+- [x] **Closed jobs.** Links are tested on a schedule and dead ones dropped.
 - [ ] **Weekly quality check.** Read 30 random jobs, and fix the word lists in `scraper.py` for any that are not entry level.
 
 ## 4. Easier to use
