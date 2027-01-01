@@ -160,6 +160,48 @@ class Build(unittest.TestCase):
         new = s.build([("A", "", True, [raw("Quality Engineer I")])], old, NOW + s.DAY)
         self.assertEqual([j["title"] for j in new["jobs"]], ["Quality Engineer I"])
 
+    def test_same_posting_worded_differently(self):
+        a, b = raw("Runtime Software Engineer I", place="Austin, Texas, United States"), raw("Runtime Software Engineer New Grad (PhD)")
+        other = {**raw("Process Engineer I"), "url": a["url"]}
+        d = s.build([("A", "", True, [a, other]), ("B", "", True, [b])], {}, NOW)
+        # Two jobs from one source can share an address, such as a general careers page, so both stay.
+        self.assertEqual([j["title"] for j in d["jobs"]], ["Process Engineer I", "Runtime Software Engineer I"])
+        job = d["jobs"][1]
+        self.assertEqual((job["aka"], job["advanced"], job["locations"]),
+                         (["acme|runtimesoftwareengineernewgradphd"], "PhD", ["Austin, TX"]))
+
+    def test_added_is_when_the_site_first_listed_it(self):
+        build = lambda jobs, previous, now: {j["title"]: j["added"] for j in s.build([("A", "", True, jobs)], previous, now)["jobs"]}
+        first = s.build([("A", "", True, [raw()])], {}, NOW)
+        self.assertEqual(build([raw(), raw("Quality Engineer I")], first, NOW + s.DAY),
+                         {"Software Engineer I": NOW, "Quality Engineer I": NOW + s.DAY})
+        del first["jobs"][0]["added"]  # written by an earlier version
+        self.assertEqual(build([raw()], first, NOW + s.DAY), {"Software Engineer I": NOW - s.DAY})
+
+
+class Requirements(unittest.TestCase):
+    def test_advanced_degree(self):
+        for title, want in {"Data Scientist (PhD)": "PhD", "Software Engineer (Master's)": "Master's", "Engineer - MS/PhD": "Master's",
+                            "Engineer - Master's/PhD": "Master's", "Engineer New Grad - BS/MS Degree": "", "Engineer I": "",
+                            "Combat Systems Engineer I": "", "MBA Rotational Program": "Master's"}.items():
+            self.assertEqual(s.advanced_of(title), want, title)
+        self.assertEqual(s.advanced_of("Research Scientist", ["PhD"]), "PhD")
+        self.assertEqual(s.advanced_of("Research Scientist", ["Master's", "PhD"]), "Master's")
+        self.assertEqual(s.advanced_of("Data Scientist (PhD)", ["Bachelor's", "PhD"]), "")
+
+    def test_work_authorization(self):
+        listing = ('[{"active":true,"company_name":"A","title":"%s","locations":["Austin, TX"],"url":"https://x.test/1",'
+                   '"date_posted":1799990000,"sponsorship":"%s"}]')
+        visa = lambda title, said: s.build([("A", "", True, s.parse_listings(listing % (title, said)))], {}, NOW)["jobs"][0]["visa"]
+        self.assertEqual(visa("Software Engineer I", "U.S. Citizenship is Required"), "citizens")
+        self.assertEqual(visa("Software Engineer I", "Other"), "")
+        self.assertEqual(visa("Junior Software Developer - TS/SCI", "Other"), "clearance")
+
+    def test_tidy_places(self):
+        self.assertEqual(s.tidy_places(["NYC", "New York, New York, United States", "Austin, Texas", "Remote, United States",
+                                        "Toronto, ON, Canada", "London, UK"]),
+                         ["New York, NY", "Austin, TX", "Remote, United States", "Toronto, ON, Canada", "London, UK"])
+
 
 if __name__ == "__main__":
     unittest.main()

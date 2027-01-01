@@ -161,9 +161,26 @@ DEGREE_WORK = rx(r"\b(engineer(ing)?|developer|scientist|geolog\w*|geophysic\w*|
                  r"|procurement|consulting|investment|banking)( \w+)? (associate|specialist|coordinator|staff))\b")
 NO_DEGREE_WORK = rx(r"\b(technician|operator|assembler|machinist|clerk|assistant|cashier|retail|warehouse|driver"
                     r"|tax preparer)\b")
+# A title asking for more than a bachelor's degree, unless it also names one.
+PHD = rx(r"\bph\.?d\b")
+MASTERS = rx(r"\b(master['’]?s|mba|ms(?=/ph))\b")
+BACHELORS = rx(r"\b(bachelor['’]?s?|b\.?s|b\.?a|undergrad(uate)?)\b")
+CLEARANCE = rx(r"\b(ts/sci|polygraph|top secret|(security|secret) clearance|ctj)\b")
 # How the city jobs outside software and manufacturing are grouped.
 SCIENCE = rx(r"\b(engineer(ing)?|scientist|scientific|geo\w+|petro\w+|chemist|biologist|statistic\w*|quantitative|quant"
              r"|data|ai|machine learning|ml|research(er)?|hardware|laboratory|lab|designer)\b")
+
+
+def advanced_of(title, degrees=()):
+    """"PhD" or "Master's" when a bachelor's degree is not enough, else "".
+    A feed's own list of accepted degrees outweighs the title."""
+    if degrees:
+        if {"Bachelor's", "Associate's"} & set(degrees):
+            return ""
+        return "PhD" if set(degrees) == {"PhD"} else "Master's"
+    if BACHELORS.search(title):
+        return ""
+    return "Master's" if MASTERS.search(title) else "PhD" if PHD.search(title) else ""
 
 
 # ---------- Locations ----------
@@ -234,6 +251,27 @@ def country_of(place):
     return "Other"
 
 
+STATE_CODES = {name.lower(): code for name, code in zip(
+    STATE_NAMES.split("|"), [c for c in STATES if c != "DC"] + ["DC"])}
+SHORT_CITIES = {"nyc": "New York, NY", "sf": "San Francisco, CA"}
+
+
+def tidy_places(places):
+    """One spelling per US city, so "Austin, Texas, United States" and "Austin, TX" count once."""
+    out = []
+    for p in places:
+        p = SHORT_CITIES.get(p.lower(), p)
+        parts = [x.strip() for x in p.split(",")]
+        if len(parts) > 2 and parts[-1].lower() in ("united states", "usa", "us"):
+            parts.pop()
+        if len(parts) > 1:
+            parts[-1] = STATE_CODES.get(parts[-1].lower(), parts[-1])
+        p = ", ".join(parts)
+        if p not in out:
+            out.append(p)
+    return out
+
+
 # ---------- Helpers ----------
 
 def fetch(url, tries=3, body=None):
@@ -283,6 +321,9 @@ def raw_job(company, title, places, url, posted):
 
 # ---------- Sources: each returns a list of raw jobs ----------
 
+VISA = {"U.S. Citizenship is Required": "citizens", "Does Not Offer Sponsorship": "none", "Offers Sponsorship": "offered"}
+
+
 def parse_listings(text):
     out = []
     for x in json.loads(text):
@@ -291,6 +332,10 @@ def parse_listings(text):
             degrees = x.get("degrees") or []
             if degrees and "Associate's" not in degrees:
                 j["degree"] = "listed"  # the feed's own reading of the posting
+            if degrees:
+                j["advanced"] = advanced_of(j["title"], degrees)
+            if x.get("sponsorship") in VISA:
+                j["visa"] = VISA[x["sponsorship"]]
             out.append(j)
     return out
 
@@ -412,9 +457,34 @@ def sources(now):
 
 # ---------- Build ----------
 
+def fill_gaps(kept, other):
+    for k in ("degree", "advanced", "visa"):
+        kept[k] = kept.get(k) or other.get(k, "")
+
+
+def merge_same_posting(jobs):
+    """Two sources can word one posting's title differently; its address gives it away.
+    The dropped id stays in "aka" so that a visitor's saved mark still finds the job."""
+    by_url, out = {}, {}
+    for j in jobs.values():
+        kept = by_url.setdefault(j["url"], j)
+        if kept is j or kept["source"] == j["source"]:
+            out[j["id"]] = j
+            continue
+        fill_gaps(kept, j)
+        kept["aka"] = sorted({*kept.get("aka", []), j["id"], *j.get("aka", [])})
+        kept["locations"] += [p for p in j["locations"] if p not in kept["locations"]]
+        kept["posted"] = min(kept["posted"], j["posted"])
+        if j["level"] == "stated":
+            kept["level"] = "stated"
+    return out
+
+
 def build(results, previous, now):
     """results: [(name, homepage, curated, raw jobs or Exception)] -> site data."""
     old_posted = {j["id"]: j["posted"] for j in previous.get("jobs", [])}
+    # When this site first listed each job. Data from before this was recorded falls back to the posting date.
+    added = {i: j.get("added", j["posted"]) for j in previous.get("jobs", []) for i in [j["id"], *j.get("aka", [])]}
     jobs, report = {}, []
     for name, homepage, curated, found in results:
         read = None
@@ -436,7 +506,9 @@ def build(results, previous, now):
                     field = field or ("science" if SCIENCE.search(r["title"]) else "business")
                 if field and level and r["url"] and r["company"]:
                     candidates.append({"id": key_of(r["company"], r["title"]), **r, "field": field, "level": level,
-                                       "degree": degree, "source": name})
+                                       "degree": degree, "source": name,
+                                       "advanced": r.get("advanced", advanced_of(r["title"])),
+                                       "visa": r.get("visa") or ("clearance" if CLEARANCE.search(r["title"]) else "")})
         else:
             # Source is down or empty: keep what it gave us last time.
             candidates = [j for j in previous.get("jobs", []) if j["source"] == name]
@@ -452,14 +524,17 @@ def build(results, previous, now):
                 if kept["source"] == j["source"]:  # same role, several cities
                     kept["locations"] += [p for p in j["locations"] if p not in kept["locations"]]
                 kept["posted"] = min(kept["posted"], j["posted"])
-                kept["degree"] = kept["degree"] or j["degree"]
+                fill_gaps(kept, j)
         error = "" if ok else (str(found) if isinstance(found, Exception) else "returned no jobs")
         report.append({"name": name, "url": homepage, "ok": ok, "error": error})
+    jobs = merge_same_posting(jobs)
     for j in jobs.values():
         j.pop("houston", None)
+        j["added"] = min(added.get(i, now) for i in [j["id"], *j.get("aka", [])])
         j["metros"] = metros_of(j["locations"])
         j["industries"] = industries_of(j["company"], j["title"])
         j["countries"] = sorted({country_of(p) for p in j["locations"]} or {"Other"})
+        j["locations"] = tidy_places(j["locations"])
     for r in report:
         r["jobs"] = sum(j["source"] == r["name"] for j in jobs.values())
     return {"updated": now, "sources": report,

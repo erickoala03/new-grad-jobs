@@ -39,6 +39,16 @@ The feed addresses contain "2027". When next year's lists appear, update the add
 - **Add an industry or an employer to one:** edit `INDUSTRIES` in `scraper.py`.
 - **Add a city:** add it to `METROS` in `scraper.py`. Its button appears by itself.
 
+## Notes on each job
+
+- **Asks for a PhD / a Master's or PhD:** a source lists only those degrees, or the title says so. The "No Master's or PhD" filter hides these. Edit `PHD` and `MASTERS` in `scraper.py` to change the title check.
+- **US citizens only, No visa sponsorship, Offers visa sponsorship, Needs a security clearance:** shown only when a source or the title says so. A job without a note may still have the requirement.
+- **New:** first listed here since your last visit in this browser.
+
+When two sources list the same posting under different titles, the site shows it once.
+
+Saved and applied jobs stay in their lists after the posting closes, marked "No longer listed here". Marks are kept in your browser only, so clearing its data removes them.
+
 ## City jobs
 
 In the listed cities the site keeps entry-level jobs in any field, as long as they need a degree. Two notes tell you how that was decided:
