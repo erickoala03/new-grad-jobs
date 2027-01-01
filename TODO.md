@@ -30,7 +30,7 @@ Charlotte, Orlando, Tampa and Raleigh have the fewest jobs. Find which career sy
 
 ## 3. Better matches
 
-- [ ] **Work authorization and clearance.** Flag jobs that need US citizenship or a clearance, and jobs that say they sponsor visas.
+- [x] **Work authorization and clearance.** Shown where a source or the title says so. Only one source gives visa details, so most jobs have no note.
 - [ ] **Graduation date.** Read "2027 graduates" or "Summer 2027 start" from titles and add a filter.
 - [ ] **Salary.** Show it where the source gives one; several states require it in postings.
 - [ ] **Closed jobs.** Test links on a schedule and drop dead ones sooner.
@@ -38,8 +38,8 @@ Charlotte, Orlando, Tampa and Raleigh have the fewest jobs. Find which career sy
 
 ## 4. Easier to use
 
-- [ ] **Choose several cities at once.**
-- [ ] **New since your last visit.** Mark jobs you have not seen.
+- [x] **Choose several cities at once.**
+- [x] **New since your last visit.** Mark jobs you have not seen.
 - [ ] **Daily email or phone alert** for chosen cities and fields. You: choose where it goes.
 - [ ] **Move your marks between devices** with an export and import button.
 
