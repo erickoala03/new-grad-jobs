@@ -11,10 +11,12 @@ import json
 import re
 import sys
 import time
+import urllib.error
 import urllib.request
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
 ROOT = Path(__file__).resolve().parent
 OUT = ROOT / "site" / "jobs.json"
@@ -22,6 +24,7 @@ COMPANIES = ROOT / "companies.json"
 MAX_AGE_DAYS = 45
 WORKDAY_GAP = 4  # seconds between requests to Workday sites
 CITY_MAX_AGE_DAYS = 120  # for METROS and INDUSTRIES
+PROGRAM_MAX_AGE_DAYS = 180  # new grad programs in METROS that Simplify still marks open: many post in August for the next summer
 BOARD_MAX_AGE_DAYS = 180  # employers' own boards: listed there means still open
 DAY = 86400
 
@@ -37,7 +40,7 @@ ZAPPLY = [
 
 JOBRIGHT = [RAW + f"jobright-ai/2026-{field}-New-Grad/master/README.md" for field in (
     "Software-Engineer", "Engineering", "Data-Analysis", "Business-Analyst", "Account", "Management", "Marketing",
-    "HR", "Consultant", "Design", "Product-Management", "Education", "Public-Sector")]
+    "HR", "Consultant", "Design", "Product-Management", "Education", "Public-Sector", "Legal", "Support")]
 
 
 def rx(pattern):
@@ -51,7 +54,8 @@ ENTRY = rx(
     r"\b(new[ -]?(college )?grad(uate)?s?|graduates?|recent grad\w*|entry[ -]?level|early[ -]career"
     r"|early talent|junior|jr|associate|university|campus|trainee|apprentice\w*|rotation(al)?"
     r"|(leadership|engineering|graduate) development program|level (1|i)|l1|(engineer|developer|"
-    r"technician|programmer|analyst|scientist|designer|machinist|operator|specialist)[ ,]+(1|i))\b(?!\.\d)"
+    r"technician|programmer|analyst|scientist|designer|machinist|operator|specialist)[ ,]+(1|i)"
+    r"|eit|engineer[ -]in[ -]training)\b(?!\.\d)"
     r"|\b20\d\d ?[-–] ?20\d\d\b|development program|(?<=[a-z] )(i|1)(?=$|\s*[-–,(/])"
 )
 # Stronger wording that outweighs a stray "Lead" or "Manager" in a title.
@@ -216,8 +220,9 @@ METROS = {
     "Charlotte": rx(r"\b((charlotte|concord|huntersville|matthews|mooresville|davidson|gastonia),? (nc|north carolina)"
                     r"|(nc|north carolina)[ -]+charlotte|(fort mill|rock hill),? (sc|south carolina))\b|^charlotte$"),
     "Orlando": rx(r"\b(orlando|lake mary|kissimmee|altamonte springs|lake buena vista"
-                  r"|(winter park|maitland|sanford|celebration|oviedo),? (fl|florida))\b"),
-    "Tampa": rx(r"\b(tampa|pinellas park|(clearwater|(st\.?|saint) petersburg|largo|brandon|oldsmar|lutz|riverview)"
+                  r"|(winter park|maitland|sanford|celebration|oviedo|apopka|ocoee|winter garden|longwood|casselberry),? (fl|florida))\b"),
+    "Tampa": rx(r"\b(tampa|pinellas park|(clearwater|(st\.?|saint) petersburg|largo|brandon|oldsmar|lutz|riverview"
+                r"|plant city|wesley chapel|palm harbor|dunedin|safety harbor|temple terrace|new port richey)"
                 r",? (fl|florida))\b"),
 }
 HOUSTON = METROS["Houston"]
@@ -316,7 +321,7 @@ def iso_to_epoch(text):
 
 def raw_job(company, title, places, url, posted):
     return {"company": clean(company), "title": clean(title),
-            "locations": [clean(p) for p in places if clean(p)], "url": clean_url(url), "posted": posted}
+            "locations": [re.sub(r",(?=\S)", ", ", clean(p)) for p in places if clean(p)], "url": clean_url(url), "posted": posted}
 
 
 # ---------- Sources: each returns a list of raw jobs ----------
@@ -334,6 +339,8 @@ def parse_listings(text):
                 j["degree"] = "listed"  # the feed's own reading of the posting
             if degrees:
                 j["advanced"] = advanced_of(j["title"], degrees)
+            if x.get("source") == "Simplify":  # it rechecks postings itself
+                j["program"] = True
             if x.get("sponsorship") in VISA:
                 j["visa"] = VISA[x["sponsorship"]]
             out.append(j)
@@ -480,8 +487,9 @@ def merge_same_posting(jobs):
     return out
 
 
-def build(results, previous, now):
-    """results: [(name, homepage, curated, raw jobs or Exception)] -> site data."""
+def build(results, previous, now, closed=()):
+    """results: [(name, homepage, curated, raw jobs or Exception)] -> site data.
+    closed: addresses of postings known to have closed."""
     old_posted = {j["id"]: j["posted"] for j in previous.get("jobs", [])}
     # When this site first listed each job. Data from before this was recorded falls back to the posting date.
     added = {i: j.get("added", j["posted"]) for j in previous.get("jobs", []) for i in [j["id"], *j.get("aka", [])]}
@@ -505,7 +513,7 @@ def build(results, previous, now):
                     # in these cities and industries, any degree job counts
                     field = field or ("science" if SCIENCE.search(r["title"]) else "business")
                 if field and level and r["url"] and r["company"]:
-                    candidates.append({"id": key_of(r["company"], r["title"]), **r, "field": field, "level": level,
+                    candidates.append({"id": key_of(r["company"], r["title"]), **r, "locations": list(r["locations"]), "field": field, "level": level,
                                        "degree": degree, "source": name,
                                        "advanced": r.get("advanced", advanced_of(r["title"])),
                                        "visa": r.get("visa") or ("clearance" if CLEARANCE.search(r["title"]) else "")})
@@ -513,9 +521,12 @@ def build(results, previous, now):
             # Source is down or empty: keep what it gave us last time.
             candidates = [j for j in previous.get("jobs", []) if j["source"] == name]
         for j in candidates:
+            if j["url"] in closed:
+                continue
             # Feeds with rough ages ("1w") would drift daily, so the first date we saw sticks.
             j["posted"] = min(j["posted"], now, old_posted.get(j["id"], now))
-            limit = (BOARD_MAX_AGE_DAYS if not curated else
+            program = j.pop("program", False) and j["level"] == "stated" and metros_of(j["locations"])
+            limit = (BOARD_MAX_AGE_DAYS if not curated else PROGRAM_MAX_AGE_DAYS if program else
                      CITY_MAX_AGE_DAYS if metros_of(j["locations"]) or industries_of(j["company"], j["title"]) else MAX_AGE_DAYS)
             if now - j["posted"] > limit * DAY:
                 continue
@@ -541,22 +552,292 @@ def build(results, previous, now):
             "jobs": sorted(jobs.values(), key=lambda j: (-j["posted"], j["company"], j["title"]))}
 
 
+# ---------- Salary and graduation date ----------
+
+MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
+SEASONS = {"spring": (1, 6), "summer": (6, 8), "fall": (8, 12), "autumn": (8, 12), "winter": (12, 12)}
+WHEN = (r"(?:(?:(?:early|late|mid)[ -])?(?P<part>spring|summer|fall|autumn|winter|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may"
+        r"|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b\.?(?: of)?,? ?)?"
+        r"(?<!\d)(?P<year>20(?:2[4-9]|3\d))(?!\d)")
+DATE = rx(WHEN)
+GRADUATING = rx(r"\b(?<!already )(?<!have )(graduating|graduation|(expect\w*|track|plan\w*|anticipat\w*|must|will|who) (to )?(have )?graduated?"
+                r"|class of|(degree|conferral) (by|date|between))\b")
+START_DATE = rx(r"\bstart(?:ing|s)?(?: date)?(?: is| in|:)* ?" + WHEN)
+GRAD_WORDS = rx(r"\bgrad(uate|uating|uation|s)?\b")
+START_WORDS = rx(r"\b(start(s|ing)?|available)\b")
+
+
+def months_of(m):
+    """A date found by DATE as (first, last) month, each written like 202705."""
+    part, year = (m["part"] or "").lower(), int(m["year"]) * 100
+    if part in SEASONS:
+        return year + SEASONS[part][0], year + SEASONS[part][1]
+    if part:
+        return (year + MONTHS.index(part[:3]) + 1,) * 2
+    return year - 88, year + 12  # December graduates of the year before are hired in the same round
+
+
+def name_of(m):
+    part = (m["part"] or "").lower()
+    return f"{(part[:3] if part[:3] in MONTHS else part).capitalize()} {m['year']}".strip()
+
+
+def starting(m):
+    """Who a job with this start date suits: people graduating in the year before it."""
+    first, last = months_of(m)
+    return [first - 100 if m["part"] else first - 3, last, f"Starts {name_of(m)}"]  # a bare year: since September
+
+
+def graduating(dates, text):
+    spans = [months_of(m) for m in dates]
+    first, last = min(a for a, _ in spans), max(b for _, b in spans)
+    low, high = name_of(min(dates, key=lambda m: months_of(m)[0])), name_of(max(dates, key=lambda m: months_of(m)[1]))
+    if low != high:
+        return [first, last, f"Graduating {low} to {high}"]
+    if re.search(r"\b(by|before|no later than|or (prior|earlier|before))\b", text, re.I):
+        return [last - 200, last, f"Graduating by {low}"]
+    return [first, last, f"{low} graduates"]
+
+
+def grad_of(title, text=""):
+    """[first month, last month, note] of the graduation dates a job asks for, or None.
+    The title is trusted first, then the first dated mention of graduating in the description."""
+    dates = list(DATE.finditer(title))
+    if dates:
+        bare = all(not m["part"] for m in dates)
+        if len(dates) == 1 and (START_WORDS.search(title) or not (bare or GRAD_WORDS.search(title))):
+            return starting(dates[0])
+        return graduating(dates, title)
+    for m in GRADUATING.finditer(text):
+        near = re.split(r"(?<=[a-z\d])[.!?•] ", text[m.start():m.start() + 150])[0]
+        dates = list(DATE.finditer(near))
+        if dates:
+            return graduating(dates, near)
+    m = START_DATE.search(text)
+    return starting(m) if m else None
+
+
+SIGNS = {"USD": "$", "CAD": "CA$", "GBP": "£", "EUR": "€"}
+AMOUNT = r"(?:US)?\$ ?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d\d))?( ?k\b)?"
+RANGE = rx(AMOUNT + r"(?: ?(?:usd|per (?:year|hour)|annually|/ ?(?:yr|hr|hour|year)))*\s*(?:-|–|—|to|and)\s*" + AMOUNT)
+PAY_WORDS = rx(r"\b(salary|salaries|pay|compensation|wage|base|hourly|rate)\b")
+
+
+def show_pay(pairs, currency="USD"):
+    """One range covering every (low, high) given, or "" when they cannot be a wage."""
+    pairs = [(a, b) for a, b in pairs if a and b and a <= b]
+    if not pairs or currency not in SIGNS:
+        return ""
+    low, high, sign = min(a for a, _ in pairs), max(b for _, b in pairs), SIGNS[currency]
+    if 10 <= low and high <= 250:
+        show, unit = (lambda n: f"{sign}{n:.2f}".replace(".00", "")), "an hour"
+    elif 20_000 <= low and high <= 900_000:
+        show, unit = (lambda n: f"{sign}{n / 1000:.0f}K"), "a year"
+    else:
+        return ""
+    return f"{show(low)} {unit}" if show(low) == show(high) else f"{show(low)}–{show(high)} {unit}"
+
+
+def pay_in(text):
+    """The first salary range written in a description."""
+    for m in RANGE.finditer(text):
+        if not PAY_WORDS.search(text[max(0, m.start() - 150):m.end() + 40]):
+            continue
+        value = lambda n, cents, k: float(n.replace(",", "") + "." + (cents or "0")) * (1000 if k else 1)
+        pay = show_pay([(value(m[1], m[2], m[3] or (m[6] if int(m[1].replace(",", "")) < 1000 else "")), value(*m.groups()[3:]))])
+        if pay:
+            return pay
+    return ""
+
+
+def plain(markup):
+    return clean(re.sub(r"<[^>]+>", " ", html.unescape(markup or "")))
+
+
+# ---------- Opening the postings themselves ----------
+#
+# Greenhouse, Lever and Ashby answer a request for one posting with its text and pay, or "not found" once it
+# has closed. Other sites are only asked whether the page still exists, a third of them each day.
+
+CLOSED_DAYS = 14  # a closed posting is not looked at again for this long, even if a list still has it
+LINK_DAYS = 3
+CHECK_SECONDS = 600
+NO_CHECK = rx(r"(^|\.)myworkdayjobs\.com$")  # Workday guards its job pages with a bot check
+GREENHOUSE_URL = rx(r"^https?://(?:job-)?boards\.greenhouse\.io/(?:embed/job_app\?for=)?([\w-]+)/jobs/(\d+)")
+LEVER_URL = rx(r"^https?://jobs\.lever\.co/([\w.-]+)/([0-9a-f-]{36})")
+ASHBY_URL = rx(r"^https?://jobs\.ashbyhq\.com/([^/?#]+)/([0-9a-f-]{36})")
+GONE_TEXT = rx(r"\b(this|the) (job|position|posting|role|requisition|opportunity)( posting| listing| opening)? "
+               r"((is|was) (no longer (available|open|active|accepting)|closed|filled)|has (been (filled|closed|removed)|closed|expired))")
+
+
+class Refused(Exception):
+    pass
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+OPENER = urllib.request.build_opener(NoRedirect)
+
+
+def look(url):
+    """(status, redirect target, start of the page) of any web address."""
+    req = urllib.request.Request(url, headers={"User-Agent": "new-grad-job-board/1.0", "Accept": "text/html,*/*"})
+    try:
+        with OPENER.open(req, timeout=20) as r:
+            return r.status, "", r.read(400_000).decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        return e.code, e.headers.get("Location") or "", ""
+
+
+def greenhouse_details(data):
+    ranges = [p for p in data.get("pay_input_ranges") or [] if p.get("min_cents") and p.get("max_cents")]
+    currency = ranges[0]["currency_type"] if ranges else "USD"
+    text = plain(data.get("content"))
+    return text, show_pay([(p["min_cents"] / 100, p["max_cents"] / 100) for p in ranges
+                           if p["currency_type"] == currency], currency)
+
+
+def lever_details(data):
+    pay = data.get("salaryRange") or {}
+    text = clean(" ".join([data.get("descriptionPlain") or "", *(plain(x.get("content")) for x in data.get("lists") or []),
+                           data.get("additionalPlain") or "", data.get("salaryDescriptionPlain") or ""]))
+    return text, show_pay([(pay.get("min"), pay.get("max"))], pay.get("currency"))
+
+
+def ashby_details(data):
+    parts = [p for p in (data.get("compensation") or {}).get("summaryComponents") or []
+             if p.get("compensationType") == "Salary"]
+    pay = show_pay([(p.get("minValue"), p.get("maxValue")) for p in parts], parts[0].get("currencyCode")) if parts else ""
+    return clean(data.get("descriptionPlain")), pay
+
+
+class Checker:
+    """Finds out which postings have closed, and reads pay and graduation dates where a job system gives them."""
+
+    def __init__(self, boards=None):
+        self.boards = boards or {}  # employer name -> Greenhouse board, for postings shown on the employer's own site
+        self.refused, self.ashby, self.pages = set(), {}, {}  # pages: host -> [(address asked about, found closed)]
+        self.deadline = time.time() + CHECK_SECONDS
+
+    def api(self, job, url):
+        """The job system's own (open?, text, pay) for this address, or None if it has no such service."""
+        if m := GREENHOUSE_URL.search(url):
+            board, number = m[1], m[2]
+        else:
+            m = re.search(r"[?&]gh_jid=(\d+)", url)
+            board, number = self.boards.get(job["source"]), m and m[1]
+        try:
+            if board and number:
+                return True, *greenhouse_details(json.loads(fetch(
+                    f"https://boards-api.greenhouse.io/v1/boards/{board}/jobs/{number}?pay_transparency=true")))
+            if m := LEVER_URL.search(url):
+                return True, *lever_details(json.loads(fetch(f"https://api.lever.co/v0/postings/{m[1]}/{m[2]}")))
+        except urllib.error.HTTPError as e:
+            if e.code in (404, 410):
+                return False, "", ""
+            raise
+        if m := ASHBY_URL.search(url):
+            board = m[1].lower()
+            if board not in self.ashby:  # one list holds all of an employer's postings
+                listed = json.loads(fetch(f"https://api.ashbyhq.com/posting-api/job-board/{m[1]}?includeCompensation=true"))["jobs"]
+                self.ashby[board] = {j["id"]: j for j in listed}
+            found = self.ashby[board].get(m[2])
+            return (True, *ashby_details(found)) if found else (False, "", "")
+        return None
+
+    def check(self, job, pages):
+        """(closed?, pay, graduation dates), or None if nobody could say. pages: whether to open ordinary web pages."""
+        url = job["url"]
+        for _ in range(6):
+            found = self.api(job, url)
+            if found:
+                still_open, text, pay = found
+                return not still_open, pay or pay_in(text), grad_of(job["title"], text)
+            host = urlsplit(url).netloc.lower()
+            if not pages or NO_CHECK.search(host) or host in self.refused:
+                break
+            status, target, page = look(url)
+            if status in (401, 403, 405, 406, 429, 999):
+                self.refused.add(host)
+                break
+            if 300 <= status < 400 and target:
+                url = urljoin(url, target)
+                continue
+            page = re.sub(r"(?is)<(script|style|noscript|template)\b.*?</\1>", " ", page)
+            closed = status in (404, 410) or bool(GONE_TEXT.search(plain(page)))
+            self.pages.setdefault(host, []).append((job["url"], closed))
+            return closed, "", None
+        return None
+
+    def run(self, jobs, now):
+        """{address: (closed?, pay, graduation dates)} for the jobs that could be checked."""
+        groups, out = {}, {}
+        for j in jobs:
+            groups.setdefault(urlsplit(j["url"]).netloc, []).append(j)
+
+        def visit(group):  # one address at a time per site
+            for j in group:
+                if time.time() > self.deadline:
+                    return
+                try:
+                    result = self.check(j, sum(map(ord, j["id"])) % LINK_DAYS == now // DAY % LINK_DAYS)
+                    if result:
+                        out[j["url"]] = result
+                except Exception:  # no answer says nothing about the job
+                    pass
+                time.sleep(0.15)
+
+        with ThreadPoolExecutor(16) as pool:
+            list(pool.map(visit, groups.values()))
+        # A site where most pages look closed is more likely turning this program away.
+        for asked in self.pages.values():
+            if len(asked) >= 4 and sum(c for _, c in asked) > len(asked) * 0.6:
+                for url, _ in asked:
+                    out.pop(url, None)
+        return out
+
+    def report(self, links):
+        for link in links:
+            try:
+                status = look(link["url"])[0]
+            except Exception as e:
+                status = e
+            if status in (404, 410) or isinstance(status, Exception):
+                print(f"  search link may be wrong: {link['name']} ({link['city']}) {status}")
+        for host, asked in sorted(self.pages.items(), key=lambda x: -len(x[1]))[:25]:
+            print(f"  {host:<40} {len(asked):>4} pages opened, {sum(c for _, c in asked)} closed")
+        print("  refused:", ", ".join(sorted(self.refused)) or "none")
+
+
+def add_details(data, found, previous):
+    """Pay and graduation dates: from the posting, else from the last run, else from the title."""
+    before = {j["url"]: j for j in previous.get("jobs", [])}
+    for j in data["jobs"]:
+        old = before.get(j["url"], {})
+        _, pay, grad = found.get(j["url"]) or (False, "", None)
+        j["pay"] = pay or old.get("pay", "")
+        j["grad"] = grad_of(j["title"]) or grad or old.get("grad")
+
+
 def employer_links(companies):
-    """Houston employers' own job searches, for the site to link to."""
+    """Employers' own job searches, by city, for the site to link to."""
     links = {}
     for c in companies:
         if c["board"] == "link":
-            links.setdefault(c["name"], c["id"])
+            links.setdefault((c.get("city", "Houston"), c["name"]), c["id"])
         elif c["board"] == "workday":
             host, site = c["id"].split("/")
-            links.setdefault(c["name"], f"https://{host}.myworkdayjobs.com/{site}?q=Houston")
-    return [{"name": n, "url": u} for n, u in sorted(links.items(), key=lambda x: x[0].lower())]
+            links.setdefault(("Houston", c["name"]), f"https://{host}.myworkdayjobs.com/{site}?q=Houston")
+    return [{"name": n, "url": u, "city": city} for (city, n), u in sorted(links.items(), key=lambda x: x[0][1].lower())]
 
 
 def main():
     now = int(time.time())
     previous = json.loads(OUT.read_text()) if OUT.exists() else {}
-
+    companies = json.loads(COMPANIES.read_text())
 
     def load(s):
         try:
@@ -578,10 +859,20 @@ def main():
             refused = getattr(visited[s[0]][3], "code", None) in (403, 429)
             time.sleep(WORKDAY_GAP)
         visited.update((f[0], f) for f in fast)
-    data = build([visited[s[0]] for s in todo], previous, now)
+    results = [visited[s[0]] for s in todo]
+    closed = {u: t for u, t in previous.get("closed", {}).items() if now - t < CLOSED_DAYS * DAY}
+    data = build(results, previous, now, closed)
+    checker = Checker({c["name"]: c["id"] for c in companies if c["board"] == "greenhouse"})
+    found = checker.run(data["jobs"], now)
+    gone = {u: now for u, (is_closed, *_) in found.items() if is_closed}
+    if gone:  # build again, so that another source's working address can take a closed one's place
+        closed.update(gone)
+        data = build(results, previous, now, closed)
+    add_details(data, found, previous)
+    data["closed"] = closed
     data["metros"] = list(METROS)
     data["industries"] = list(INDUSTRIES)
-    data["employers"] = employer_links(json.loads(COMPANIES.read_text()))
+    data["employers"] = employer_links(companies)
     for s in data["sources"]:
         print(f"{'ok  ' if s['ok'] else 'FAIL'} {s['name']:<22} {s['jobs']:>5} jobs  {s['error']}")
     if not any(s["ok"] for s in data["sources"]):
@@ -590,6 +881,9 @@ def main():
     rows = ",\n".join(json.dumps(j, ensure_ascii=False) for j in data["jobs"])
     OUT.write_text(json.dumps(head, ensure_ascii=False)[:-1] + ', "jobs": [\n' + rows + "\n]}\n")
     n = [sum(j["field"] == f for j in data["jobs"]) for f in ("software", "manufacturing", "science", "business")]
+    print(f"{len(found)} postings checked, {len(gone)} closed")
+    checker.report(data["employers"])
+    print(f"{sum(bool(j['pay']) for j in data['jobs'])} jobs show pay, {sum(bool(j['grad']) for j in data['jobs'])} a graduation or start date")
     print(f"{len(data['jobs'])} jobs: {n[0]} software, {n[1]} manufacturing, {n[2]} science, {n[3]} business")
     for i in INDUSTRIES:
         print(f"  {i:<34} {sum(i in j['industries'] for j in data['jobs']):>4} jobs")

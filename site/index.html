@@ -63,6 +63,7 @@ li.applied a{color:var(--soft)}
 #toast button{border:0;background:none;padding:0 12px;font-weight:700;text-decoration:underline}
 #toast :focus-visible{outline-color:var(--bg)}
 #employers p{max-width:70ch;margin:12px 0}
+#employers h3{font-size:16px;margin:16px 0 8px}
 .links{display:flex;flex-wrap:wrap;gap:8px}
 .links a{display:flex;align-items:center;min-height:44px;padding:0 14px;border-radius:6px;background:var(--fill);border:1px solid var(--line);color:var(--link);font-weight:600;text-decoration:none}
 .links a:hover{text-decoration:underline}
@@ -84,6 +85,7 @@ header p{margin-bottom:4px}
 #panel{display:none;flex:1 1 100%}
 #panel.open{display:flex}
 #panel select{flex:1 1 40%}
+#panel #grad{flex-basis:100%}
 li{grid-template-columns:minmax(0,1fr)}
 }
 </style>
@@ -120,6 +122,7 @@ li{grid-template-columns:minmax(0,1fr)}
     <div id="panel">
       <select id="country" aria-label="Country"><option value="">Any country</option><option>US</option><option>Canada</option><option>UK</option><option value="Other">Other or not stated</option></select>
       <select id="age" aria-label="Posted"><option value="">Any date</option><option value="1">Last 24 hours</option><option value="3">Last 3 days</option><option value="7">Last 7 days</option></select>
+      <select id="grad" aria-label="When you graduate"><option value="">Any graduation date</option></select>
       <label title="Hides jobs that ask for a Master's or PhD"><input type="checkbox" id="bachelors">No Master’s or PhD</label>
       <label title="Off also shows jobs that a new grad list includes but that do not state a level"><input type="checkbox" id="stated">Stated entry level</label>
     </div>
@@ -133,15 +136,15 @@ li{grid-template-columns:minmax(0,1fr)}
   <div id="empty" hidden><p></p><button>Clear filters</button></div>
   <button id="more" hidden>Show more jobs</button>
   <section id="employers" hidden>
-    <h2>Search Houston employers directly</h2>
-    <p>Many big energy companies block automatic checks, so some of their jobs are missing above. These open each company's own job search.</p>
-    <div class="links"></div>
+    <h2>Search big employers directly</h2>
+    <p>Many big companies block automatic checks, so some of their jobs are missing above. These open each company's own job search.</p>
+    <div></div>
   </section>
 </main>
 <div id="toast" hidden><span role="status"></span><button>Undo</button></div>
 <footer>
   <p id="sources"></p>
-  <p>Always check the employer's page: a job can close, or ask for more than its title suggests. Cities include their suburbs. Industries are judged from the employer and job title, across the US. Jobs drop off after 45 days, 120 in the listed cities and industries, or 180 on an employer's own board. “Usually needs a degree” is judged from the job title. Notes on visas, citizenship and clearance appear only when a source or the title gives them, so their absence proves nothing. Saved, applied and hidden marks stay in this browser only.</p>
+  <p>Always check the employer's page: a job can close, or ask for more than its title suggests. Cities include their suburbs. Industries are judged from the employer and job title, across the US. Jobs drop off after 45 days, 120 in the listed cities and industries, or 180 on an employer's own board and for new grad programs in the listed cities. Salary and graduation dates appear only when the posting could be read and gives them; a job that only names a year, such as “New Grad 2027”, counts for December of the year before too. “Usually needs a degree” is judged from the job title. Notes on visas, citizenship and clearance appear only when a source or the title gives them, so their absence proves nothing. Saved, applied and hidden marks stay in this browser only.</p>
 </footer>
 <script>
 {
@@ -150,10 +153,14 @@ const el=(tag,props={},...kids)=>{const e=Object.assign(document.createElement(t
 let store={marks:{},jobs:{},filters:{}};
 try{store={...store,...JSON.parse(localStorage.getItem(KEY))}}catch{}
 const persist=()=>{try{localStorage.setItem(KEY,JSON.stringify(store))}catch{}};
-const old=store.filters, fields=['q','country','age'], checks=['stated','bachelors'];
-let jobs=[], field=old.field||'', industry=old.industry||'', view=old.view??old.mine??'', freshOnly=false, newSince=0, shown=PAGE;
+const old=store.filters, fields=['q','country','age','grad'], checks=['stated','bachelors'];
+let jobs=[], employers=[], field=old.field||'', industry=old.industry||'', view=old.view??old.mine??'', freshOnly=false, newSince=0, shown=PAGE;
 let cities=new Set(old.cities||(old.city?[old.city]:[])); // earlier versions saved one city
 if(field==='houston'){field='degree';cities=new Set(['Houston'])} // saved by an earlier version
+// Graduation seasons from half a year ago to two years ahead. Values are first-last month, like 202701-202706.
+{const d=new Date(), first=d.getFullYear()*12+d.getMonth()-6, label=(s,y)=>`Graduating ${s} ${y}`;
+for(let y=d.getFullYear()-1;y<=d.getFullYear()+2;y++)for(const [s,a,b] of [['spring',1,6],['summer',7,8],['fall',9,12]])
+  if(y*12+b-1>=first&&y*12+a-1<=first+30)$('grad').append(el('option',{value:`${y*100+a}-${y*100+b}`,textContent:label(s,y)}))}
 for(const id of fields)$(id).value=old[id]||'';
 for(const id of checks)$(id).checked=!!old[id];
 
@@ -170,13 +177,14 @@ const matches=j=>{
   if(industry&&!j.industries.includes(industry))return false;
   if($('country').value&&!j.countries.includes($('country').value))return false;
   if($('age').value&&Date.now()-j.posted*1000>$('age').value*DAY)return false;
+  if($('grad').value){const [a,b]=$('grad').value.split('-');if(!j.grad||j.grad[0]>b||j.grad[1]<a)return false}
   if($('stated').checked&&j.level!=='stated')return false;
   if($('bachelors').checked&&j.advanced)return false;
   return searched(j);
 };
 const searchable=j=>({...j,text:[j.title,j.company,...j.locations,...j.metros||[]].join(' ').toLowerCase()});
 // What to remember about a marked job, so it stays in its list after the posting closes.
-const remember=j=>({id:j.id,title:j.title,company:j.company,url:j.url,locations:j.locations,posted:j.posted});
+const remember=j=>({id:j.id,title:j.title,company:j.company,url:j.url,locations:j.locations,posted:j.posted,pay:j.pay,grad:j.grad});
 const marked=v=>{
   const listed=new Set(jobs.map(j=>j.id));
   const gone=Object.values(store.jobs).filter(j=>!listed.has(j.id)).map(j=>({...searchable(j),gone:true}));
@@ -194,10 +202,10 @@ const row=j=>{
     b.dataset.act=value;
     b.setAttribute('aria-pressed',mark===value);b.setAttribute('aria-label',`${label}: ${j.title} at ${j.company}`);return b;
   };
-  const notes=[places,ADVANCED[j.advanced]||DEGREE[j.degree],VISA[j.visa],j.over30&&'Open for over 30 days',j.gone&&'No longer listed here'].filter(Boolean);
+  const notes=[places,j.grad?.[2],ADVANCED[j.advanced]||DEGREE[j.degree],VISA[j.visa],j.over30&&'Open for over 30 days',j.gone&&'No longer listed here'].filter(Boolean);
   const li=el('li',{className:mark},
     el('div',{},el('a',{href:j.url,target:'_blank',rel:'noopener',textContent:j.title}),
-      el('p',{},...(isNew(j)?[el('span',{className:'tag',textContent:'New'})]:[]),el('strong',{textContent:j.company}),...notes.map(n=>` · ${n}`))),
+      el('p',{},...(isNew(j)?[el('span',{className:'tag',textContent:'New'})]:[]),el('strong',{textContent:j.company}),...(j.pay?[' · ',el('strong',{textContent:j.pay})]:[]),...notes.map(n=>` · ${n}`))),
     el('div',{className:'acts'},act('saved','Save'),act('applied','Applied'),act('hidden','Hide')));
   li.dataset.id=j.id;return li;
 };
@@ -239,11 +247,11 @@ function draw(){
     ul.append(row(j));
   }
   $('list').replaceChildren(...out);
-  $('count').textContent=list.length?`Showing ${Math.min(shown,list.length).toLocaleString()} of ${list.length.toLocaleString()}, newest first`:'';
+  $('count').textContent=list.length?`Showing ${Math.min(shown,list.length).toLocaleString()} of ${list.length.toLocaleString()}, newest first`+(!view&&$('grad').value?'. Jobs that give no graduation date are left out':''):'';
   $('fresh').hidden=!!view||!fresh.length;
   $('fresh').textContent=`${fresh.length.toLocaleString()} new since your last visit`;
   $('fresh').setAttribute('aria-pressed',freshOnly);
-  const inPanel=['country','age'].filter(id=>$(id).value).length+checks.filter(id=>$(id).checked).length;
+  const inPanel=['country','age','grad'].filter(id=>$(id).value).length+checks.filter(id=>$(id).checked).length;
   $('filters').textContent=inPanel?`Filters (${inPanel})`:'Filters';
   const filtered=!!$('q').value||(!view&&!!(inPanel||field||industry||cities.size));
   $('clear').hidden=!filtered||!list.length;
@@ -251,7 +259,10 @@ function draw(){
   $('empty').firstChild.textContent=filtered?'No jobs match these filters.':
     {saved:'Nothing saved yet. Press Save on a job to keep it here, even after the posting closes.',applied:'Nothing here yet. Press Applied on a job to keep track of it.',hidden:'No hidden jobs.'}[view]||'No jobs to show.';
   $('empty').lastChild.hidden=!filtered;
-  $('employers').hidden=!!view||!cities.has('Houston');
+  const near=view?[]:[...cities].filter(c=>employers.some(s=>s.city===c));
+  $('employers').hidden=!near.length;
+  $('employers').lastElementChild.replaceChildren(...near.flatMap(c=>[el('h3',{textContent:c}),
+    el('div',{className:'links'},...employers.filter(s=>s.city===c).map(s=>el('a',{href:s.url,target:'_blank',rel:'noopener',textContent:s.name})))]));
   for(const b of $('cities').children)b.setAttribute('aria-pressed',b.dataset.c?cities.has(b.dataset.c):!cities.size);
   for(const b of $('industries').children)b.setAttribute('aria-pressed',b.dataset.i===industry);
   $('more').hidden=list.length<=shown;
@@ -301,7 +312,7 @@ fetch('jobs.json',{cache:'no-cache'}).then(r=>{if(!r.ok)throw Error(r.status);re
   $('updated').textContent=`Last checked ${when.toLocaleString('en-US',{month:'long',day:'numeric',hour:'numeric',minute:'2-digit'})}`+(old?'. The daily check has not run for over two days.':'');
   $('cities').append(...d.metros.map(m=>{const b=el('button',{textContent:m});b.dataset.c=m;return b}));
   $('industries').append(...d.industries.map(m=>{const b=el('button',{textContent:m});b.dataset.i=m;return b}));
-  $('employers').querySelector('.links').append(...(d.employers||[]).map(s=>el('a',{href:s.url,target:'_blank',rel:'noopener',textContent:s.name})));
+  employers=(d.employers||[]).map(s=>({city:'Houston',...s}));
   const feeds=d.sources.filter(s=>s.url), boards=new Set(d.sources.filter(s=>!s.url&&s.ok).map(s=>s.name.split(' (')[0])).size;
   $('sources').append('Job data credit: ');
   feeds.forEach((s,i)=>$('sources').append(i?', ':'',el('a',{href:s.url,textContent:s.name})));
